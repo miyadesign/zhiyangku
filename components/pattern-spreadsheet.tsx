@@ -4,7 +4,7 @@ import Link from "next/link"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { ArrowLeft, ChevronLeft, ChevronRight, Plus, Save, Search, Trash2 } from "lucide-react"
 import { toast } from "sonner"
-import { createPattern, deletePatternsBatch, getGallerySnapshot, updatePatternsBatch, type SpreadsheetPatternUpdate } from "@/app/actions/patterns"
+import { createPatternsBatch, deletePatternsBatch, getGallerySnapshot, updatePatternsBatch, type PatternInput, type SpreadsheetPatternUpdate } from "@/app/actions/patterns"
 import { MultiImageUpload } from "@/components/multi-image-upload"
 import { Button, buttonVariants } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -28,6 +28,7 @@ type SpreadsheetRow = {
 }
 
 type TagRecord = { id: number; name: string; color: string; sortOrder: number }
+const TABLE_DRAFT_KEY = "zhiyangku:table-draft:v1"
 
 function toRow(pattern: GalleryPattern): SpreadsheetRow {
   return {
@@ -90,6 +91,7 @@ export function PatternSpreadsheet({
   const [studioNavCollapsed, setStudioNavCollapsed] = useState(false)
   const [pendingDeleteIds, setPendingDeleteIds] = useState<number[] | null>(null)
   const revisionRef = useRef(initialRevision)
+  const [draftReady, setDraftReady] = useState(false)
 
   const savedById = useMemo(() => new Map(savedRows.map((row) => [row.id, row])), [savedRows])
   const dirtyRows = useMemo(
@@ -117,6 +119,45 @@ export function PatternSpreadsheet({
   const allVisibleSelected = visibleIds.length > 0 && visibleIds.every((id) => selectedIds.has(id))
   useEffect(() => setPage(1), [studio, pageSize, searchQuery])
   useEffect(() => setPage((current) => Math.min(current, pageCount)), [pageCount])
+
+  // Keep unsaved work across refreshes, navigation, or a dropped Worker connection.
+  useEffect(() => {
+    try {
+      const stored = localStorage.getItem(TABLE_DRAFT_KEY)
+      if (stored) {
+        const parsed: unknown = JSON.parse(stored)
+        if (Array.isArray(parsed)) {
+          const drafts = parsed.filter((row): row is SpreadsheetRow =>
+            row && typeof row === "object" && Number.isSafeInteger(row.id) &&
+            typeof row.name === "string" && typeof row.studio === "string" &&
+            Array.isArray(row.categories) && Array.isArray(row.imageUrls),
+          )
+          if (drafts.length) {
+            const byId = new Map(drafts.map((row) => [row.id, row]))
+            setRows((current) => {
+              const existing = current.map((row) => byId.get(row.id) ?? row)
+              const existingIds = new Set(existing.map((row) => row.id))
+              return [...drafts.filter((row) => row.id < 0 && !existingIds.has(row.id)), ...existing]
+            })
+          }
+        }
+      }
+    } catch (error) {
+      console.warn("[spreadsheet] Could not restore local draft", error)
+    } finally {
+      setDraftReady(true)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!draftReady) return
+    try {
+      if (dirtyRows.length === 0) localStorage.removeItem(TABLE_DRAFT_KEY)
+      else localStorage.setItem(TABLE_DRAFT_KEY, JSON.stringify(dirtyRows))
+    } catch (error) {
+      console.warn("[spreadsheet] Could not persist local draft", error)
+    }
+  }, [dirtyRows, draftReady])
 
   // 先轻量检查数据版本；只有其他设备确实改动时，才下载完整列表。
   // 本机有未保存内容时保留草稿，不覆盖输入。
@@ -184,18 +225,18 @@ export function PatternSpreadsheet({
       if (invalidDraft) {
         throw new Error(!invalidDraft.name.trim() ? "请填写纸样名称" : !invalidDraft.studio.trim() ? "请选择工作室" : "请先为新纸样上传图片")
       }
-      const createdRows: SpreadsheetRow[] = []
-      for (const row of newRows) {
-        const result = await createPattern({
+      let createdRows: SpreadsheetRow[] = []
+      if (newRows.length > 0) {
+        const insertedIds = await createPatternsBatch(newRows.map((row): PatternInput => ({
           name: row.name,
           studio: row.studio,
           categories: row.categories,
           images: row.imageUrls,
           cloudDriveUrl: row.cloudDriveUrl || null,
           note: row.note || null,
-        })
-        if (!result.id) throw new Error(`「${row.name || "新纸样"}」创建失败`)
-        createdRows.push({ ...row, id: result.id })
+        })))
+        if (insertedIds.length !== newRows.length) throw new Error("新增数量与返回结果不一致，请刷新核对后再保存")
+        createdRows = newRows.map((row, index) => ({ ...row, id: insertedIds[index]! }))
       }
       if (existingRows.length > 0) await updatePatternsBatch(existingRows.map(toUpdate))
       const replacements = new Map(createdRows.map((row, index) => [newRows[index]!.id, row]))

@@ -4,7 +4,7 @@ import { Plus, Star, Upload, X } from "lucide-react"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
 import { compressImageFile } from "@/lib/image-compress"
-import { prefetchSignedParams, uploadDirectToOssFast } from "@/lib/direct-upload"
+import { prefetchSignedParams, uploadMultipleToOss } from "@/lib/direct-upload"
 import { fileSrc, imgOnError, imgOnLoad, IMG_FALLBACK_DATA_URI } from "@/lib/gallery-types"
 import { cn } from "@/lib/utils"
 
@@ -51,13 +51,8 @@ export function MultiImageUpload({
     inflightRef.current = true
     setUploading(true)
     try {
-      // 并行上传所有新文件
-      const uploaded = await Promise.all(
-        files.map(async (f) => {
-          const compressed = await compressImageFile(f)
-          return uploadDirectToOssFast(compressed.file, "images", undefined)
-        }),
-      )
+      const compressed = await Promise.all(files.map((file) => compressImageFile(file)))
+      const uploaded = await uploadMultipleToOss(compressed.map((result) => result.file), "images")
       // 追加到末尾（不要插队——保持用户上传顺序）
       onChange([...values, ...uploaded])
       toast.success(`已上传 ${uploaded.length} 张图片`)

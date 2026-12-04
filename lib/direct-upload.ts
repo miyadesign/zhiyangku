@@ -236,20 +236,53 @@ export async function uploadMultipleToOss(
     }
 
     const keys: string[] = new Array(files.length)
-    const results = new Array(files.length)
     let done = 0
 
-    const uploadOne = async (i: number, file: File) => {
-        const key = await uploadDirectToOssFast(file, folder)
-        keys[i] = key
-        done++
-        onProgress?.(done, files.length)
-    }
-
-    // 分批并行：每批最多 PARALLEL_LIMIT 个
+    // Batch-sign once per group so multiple images do not fan out into many
+    // concurrent Worker requests. The actual bytes go directly from browser to OSS.
     for (let i = 0; i < files.length; i += PARALLEL_LIMIT) {
         const batch = files.slice(i, i + PARALLEL_LIMIT)
-        await Promise.all(batch.map((file, j) => uploadOne(i + j, file)))
+        let uploads: SignedUpload[]
+        try {
+            const response = await fetch("/api/sign-upload/batch", {
+                method: "POST",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({ folder, files: batch.map((file) => ({
+                    filename: file.name,
+                    contentType: file.type || "application/octet-stream",
+                })) }),
+                signal: AbortSignal.timeout(30_000),
+            })
+            if (!response.ok) throw new Error("批量签名失败")
+            ;({ uploads } = await response.json() as { uploads: SignedUpload[] })
+            if (!Array.isArray(uploads) || uploads.length !== batch.length) throw new Error("批量签名返回数量不匹配")
+        } catch {
+            // If signing is unavailable, avoid retrying the same Worker endpoint
+            // once per file. Fall back to the streaming proxy directly.
+            await Promise.all(batch.map(async (file, j) => {
+                keys[i + j] = await uploadViaProxy(file, file.name, folder)
+                done++
+                onProgress?.(done, files.length)
+            }))
+            continue
+        }
+        await Promise.all(batch.map(async (file, j) => {
+            const signed = uploads[j]!
+            try {
+                const put = await fetch(signed.uploadUrl, {
+                    method: "PUT",
+                    headers: { "Content-Type": file.type || "application/octet-stream" },
+                    body: file,
+                    signal: AbortSignal.timeout(60_000),
+                })
+                if (!put.ok) throw new Error(`OSS 上传失败 (${put.status})`)
+                keys[i + j] = signed.key
+            } catch {
+                keys[i + j] = await uploadViaProxy(file, file.name, folder)
+            }
+            done++
+            onProgress?.(done, files.length)
+        }))
     }
 
     return keys
