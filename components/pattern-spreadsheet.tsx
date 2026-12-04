@@ -159,8 +159,8 @@ export function PatternSpreadsheet({
     }
   }, [dirtyRows, draftReady])
 
-  // 先轻量检查数据版本；只有其他设备确实改动时，才下载完整列表。
-  // 本机有未保存内容时保留草稿，不覆盖输入。
+  // Avoid background polling while the editor is idle. Check for other-device
+  // changes only when the user returns to this tab/window.
   useEffect(() => {
     let disposed = false
     const refresh = async () => {
@@ -181,12 +181,12 @@ export function PatternSpreadsheet({
         console.warn("[spreadsheet] Background refresh failed", error)
       }
     }
-    const timer = window.setInterval(refresh, 30_000)
     document.addEventListener("visibilitychange", refresh)
+    window.addEventListener("focus", refresh)
     return () => {
       disposed = true
-      window.clearInterval(timer)
       document.removeEventListener("visibilitychange", refresh)
+      window.removeEventListener("focus", refresh)
     }
   }, [dirtyRows.length, bulkBusy])
 
