@@ -5,7 +5,7 @@ import Link from "next/link"
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react"
 import { toast } from "sonner"
 import { loginAdmin, logoutAdmin } from "@/app/actions/admin"
-import { createPattern, createPatternsBatch, deletePattern, getGalleryRevisionAction, getGallerySnapshot, updatePattern } from "@/app/actions/patterns"
+import { createPattern, createPatternsBatch, deletePattern, getGallerySnapshot, updatePattern } from "@/app/actions/patterns"
 import { PatternCard } from "@/components/pattern-card"
 import { PatternModal } from "@/components/pattern-modal"
 import { PatternEditor, type EditablePattern } from "@/components/pattern-editor"
@@ -165,7 +165,9 @@ export function Gallery({
       if (document.hidden || snapshotRequestInFlight.current) return
       snapshotRequestInFlight.current = true
       try {
-        const revision = await getGalleryRevisionAction()
+        const revisionResponse = await fetch("/api/gallery-revision", { cache: "no-store" })
+        if (!revisionResponse.ok) throw new Error("检查纸样更新失败")
+        const { revision } = await revisionResponse.json() as { revision: string }
         if (disposed || revision === revisionRef.current) return
         const snapshot = await getGallerySnapshot()
         if (disposed) return

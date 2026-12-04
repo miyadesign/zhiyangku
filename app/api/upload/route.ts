@@ -41,7 +41,7 @@ export async function POST(request: NextRequest) {
         const tHeaders = Date.now() - tStart
         const tPut = Date.now()
         const contentType = "application/octet-stream"
-        const upstream = await fetch(signPutUrl(key, 300, contentType), {
+        const upstream = await fetch(await signPutUrl(key, 300, contentType), {
             method: "PUT",
             headers: { "Content-Type": contentType },
             body: request.body,

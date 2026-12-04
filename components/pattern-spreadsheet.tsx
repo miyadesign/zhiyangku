@@ -4,7 +4,7 @@ import Link from "next/link"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { ArrowLeft, ChevronLeft, ChevronRight, Plus, Save, Search, Trash2 } from "lucide-react"
 import { toast } from "sonner"
-import { createPattern, deletePatternsBatch, getGalleryRevisionAction, getGallerySnapshot, updatePatternsBatch, type SpreadsheetPatternUpdate } from "@/app/actions/patterns"
+import { createPattern, deletePatternsBatch, getGallerySnapshot, updatePatternsBatch, type SpreadsheetPatternUpdate } from "@/app/actions/patterns"
 import { MultiImageUpload } from "@/components/multi-image-upload"
 import { Button, buttonVariants } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -125,7 +125,9 @@ export function PatternSpreadsheet({
     const refresh = async () => {
       if (document.hidden || dirtyRows.length > 0 || bulkBusy) return
       try {
-        const revision = await getGalleryRevisionAction()
+        const revisionResponse = await fetch("/api/gallery-revision", { cache: "no-store" })
+        if (!revisionResponse.ok) throw new Error("检查纸样更新失败")
+        const { revision } = await revisionResponse.json() as { revision: string }
         if (disposed || revision === revisionRef.current) return
         const snapshot = await getGallerySnapshot()
         if (disposed) return

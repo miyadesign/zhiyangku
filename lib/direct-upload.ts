@@ -10,12 +10,8 @@ import { compressImageFile } from "@/lib/image-compress"
  * - 中转路径（浏览器 → Next.js → OSS）：浏览器这一跳只走 Next.js（同机房
  *   或同服务商就 ~50ms），服务端 put 到 OSS 时也只付 1 次握手 = 同等时长。
  *
- * 因此默认走中转：
- *  - 少了 CORS 预检 + 跨域签名校验（直传要先 OPTIONS 探测 CORS）
- *  - 浏览器到 Next.js 这一段若同区域，几乎 0 握手（HTTP/2 keep-alive 复用）
- *  - 失败只付一次重试，不会有直传 405/403 这种"已花了几秒才知道失败"
- *
- * 直传仍保留为可选路径（uploadDirectToOssViaDirectPut），未来跨区部署时再用。
+ * 优先直传 OSS，减少 Worker 收到文件正文和转发数据的计算；
+ * 如果 OSS CORS 或网络导致直传失败，再退回同源中转。
  */
 
 export interface UploadResult {
@@ -163,29 +159,25 @@ export async function uploadToOssDirect(
     const p = (async () => {
         try {
             const fileToUpload = compress ? await compress(file) : file
-            let proxyError: unknown
-            // 优先走同源中转，避免中国大陆浏览器直连 OSS 超时；Vercel 大文件可再回退直传。
-            try {
-                console.log("[upload] 尝试中转上传...")
-                return await uploadViaProxy(fileToUpload, file.name, folder)
-            } catch (e) {
-                proxyError = e
-                console.warn("[upload] 中转失败:", e instanceof Error ? e.message : e)
-            }
-
+            let directError: unknown
             if (useDirectPut) {
                 try {
                     console.log("[upload] 尝试直传...")
                     return await tryDirectPut(fileToUpload, file.name, folder)
-                } catch (directError) {
-                    console.warn("[upload] 直传失败:", directError instanceof Error ? directError.message : directError)
-                    const message = (reason: unknown) =>
-                        reason instanceof Error ? reason.message : String(reason)
-                    throw new Error(`中转：${message(proxyError)}；直传：${message(directError)}`)
+                } catch (error) {
+                    directError = error
+                    console.warn("[upload] 直传失败，尝试中转:", error instanceof Error ? error.message : error)
                 }
             }
 
-            throw proxyError instanceof Error ? proxyError : new Error(String(proxyError))
+            try {
+                console.log("[upload] 尝试中转上传...")
+                return await uploadViaProxy(fileToUpload, file.name, folder)
+            } catch (proxyError) {
+                if (!useDirectPut) throw proxyError
+                const message = (reason: unknown) => reason instanceof Error ? reason.message : String(reason)
+                throw new Error(`直传：${message(directError)}；中转：${message(proxyError)}`)
+            }
         } catch (e) {
             uploadCache.get(file)?.delete(folder)
             throw e
