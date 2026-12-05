@@ -3,7 +3,7 @@
 import { and, eq, ne, sql } from "drizzle-orm"
 import { revalidatePath, updateTag as invalidateTag } from "next/cache"
 import { queryDb } from "@/lib/db"
-import { patterns, tags } from "@/lib/db/schema"
+import { garments, patterns, tags } from "@/lib/db/schema"
 import { requireAdmin } from "@/lib/admin-auth"
 
 export async function createTag(name: string, color: string) {
@@ -63,6 +63,10 @@ export async function updateTag(
           categories: sql`array_replace(${patterns.categories}, ${current.name}, ${trimmed})`,
         })
         .where(sql`${current.name} = ANY(${patterns.categories})`)
+      await db
+        .update(garments)
+        .set({ categories: sql`array_replace(${garments.categories}, ${current.name}, ${trimmed})` })
+        .where(sql`${current.name} = ANY(${garments.categories})`)
     }
   })
 
@@ -86,6 +90,10 @@ export async function deleteTag(id: number) {
         categories: sql`array_remove(${patterns.categories}, ${current.name})`,
       })
       .where(sql`${current.name} = ANY(${patterns.categories})`)
+    await db
+      .update(garments)
+      .set({ categories: sql`array_remove(${garments.categories}, ${current.name})` })
+      .where(sql`${current.name} = ANY(${garments.categories})`)
   })
 
   revalidatePath("/")

@@ -1,6 +1,6 @@
 "use client"
 
-import { Heart, LogIn, LogOut, Plus, Ruler, Search, Table2, Tags, Upload, X } from "lucide-react"
+import { Heart, LogIn, LogOut, Plus, Ruler, Search, Shirt, Table2, Tags, Upload, X } from "lucide-react"
 import Link from "next/link"
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react"
 import { toast } from "sonner"
@@ -21,7 +21,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import { DEFAULT_STUDIOS, type TagInfo, tagColorClasses } from "@/lib/constants"
+import { DEFAULT_STUDIOS, PEOPLE_CATEGORIES, type TagInfo, tagColorClasses } from "@/lib/constants"
 import { downloadSrc, type GalleryPattern } from "@/lib/gallery-types"
 import { cn } from "@/lib/utils"
 
@@ -44,11 +44,13 @@ export function Gallery({
   tags,
   initialIsAdmin,
   initialRevision,
+  garmentsByPattern,
 }: {
   patterns: GalleryPattern[]
   tags: AdminTag[]
   initialIsAdmin: boolean
   initialRevision: string
+  garmentsByPattern: Record<number, { id: number; name: string; quantity: number }[]>
 }) {
   const [studio, setStudio] = useState<string>("all")
   const [categories, setCategories] = useState<string[]>([])
@@ -56,14 +58,16 @@ export function Gallery({
   const [active, setActive] = useState<GalleryPattern | null>(null)
   const [favoriteIds, setFavoriteIds] = useState<Set<number>>(() => new Set())
   const [favoritesLoaded, setFavoritesLoaded] = useState(false)
+  const [cloudFavoritesReady, setCloudFavoritesReady] = useState(false)
   const [isAdmin, setIsAdmin] = useState(initialIsAdmin)
   const [loginOpen, setLoginOpen] = useState(false)
   const [loginEmail, setLoginEmail] = useState("")
   const [loginPassword, setLoginPassword] = useState("")
   const [authBusy, setAuthBusy] = useState(false)
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
+  const favoriteSyncInFlight = useRef(false)
 
-  // 收藏保存在当前浏览器中；与纸样数据分开，避免需要账号登录才能使用。
+  // 访客收藏保存在当前浏览器；管理员登录后会把本地旧收藏并入云端列表。
   useEffect(() => {
     const readFavorites = () => {
       try {
@@ -93,6 +97,82 @@ export function Gallery({
       // 收藏仍可在当前页面使用；仅在浏览器存储不可用时无法跨刷新保留。
     }
   }, [favoriteIds, favoritesLoaded])
+
+  // Admin favorites are stored server-side so the owner's browsers share one list.
+  // First sync merges this browser's old local favorites into the cloud list.
+  useEffect(() => {
+    if (!favoritesLoaded || !isAdmin) {
+      setCloudFavoritesReady(false)
+      return
+    }
+
+    let disposed = false
+    let firstRead = true
+    let warned = false
+    const syncCloudFavorites = async () => {
+      if (document.hidden || favoriteSyncInFlight.current) return
+      favoriteSyncInFlight.current = true
+      try {
+        const response = await fetch("/api/favorites", { cache: "no-store" })
+        if (response.status === 401) {
+          if (!disposed) setIsAdmin(false)
+          return
+        }
+        const result = await response.json() as { ids?: unknown; error?: string }
+        if (!response.ok) throw new Error(result.error || "读取云端收藏失败")
+        const serverIds = Array.isArray(result.ids)
+          ? result.ids.map(Number).filter((id) => Number.isSafeInteger(id) && id > 0)
+          : []
+
+        if (firstRead) {
+          let localIds: number[] = []
+          try {
+            const stored: unknown = JSON.parse(localStorage.getItem(FAVORITES_STORAGE_KEY) ?? "[]")
+            if (Array.isArray(stored)) localIds = stored.map(Number).filter((id) => Number.isSafeInteger(id) && id > 0)
+          } catch {
+            localIds = []
+          }
+          const mergedIds = [...new Set([...serverIds, ...localIds])]
+          let syncedIds = mergedIds
+          if (mergedIds.length !== serverIds.length) {
+            const mergeResponse = await fetch("/api/favorites", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ ids: mergedIds }),
+            })
+            const merged = await mergeResponse.json() as { ids?: number[]; error?: string }
+            if (!mergeResponse.ok) throw new Error(merged.error || "合并本地收藏失败")
+            syncedIds = merged.ids ?? mergedIds
+          }
+          firstRead = false
+          if (!disposed) setFavoriteIds(new Set(syncedIds))
+        } else if (!disposed) {
+          setFavoriteIds(new Set(serverIds))
+        }
+        if (!disposed) setCloudFavoritesReady(true)
+      } catch (error) {
+        console.warn("[favorites] Cloud sync failed:", error)
+        if (!disposed && firstRead && !warned) {
+          warned = true
+          toast.error("云端收藏同步失败，收藏暂存在此浏览器")
+        }
+      } finally {
+        favoriteSyncInFlight.current = false
+      }
+    }
+
+    const refreshOnReturn = () => {
+      if (document.visibilityState === "visible") void syncCloudFavorites()
+    }
+    void syncCloudFavorites()
+    document.addEventListener("visibilitychange", refreshOnReturn)
+    window.addEventListener("focus", refreshOnReturn)
+    return () => {
+      disposed = true
+      document.removeEventListener("visibilitychange", refreshOnReturn)
+      window.removeEventListener("focus", refreshOnReturn)
+    }
+  }, [favoritesLoaded, isAdmin])
 
   // 本地可写的纸样列表（乐观更新）。首屏来自服务端数据，新增/编辑/删除时立刻改这里，
   // 后台 fire-and-forget 同步到 server（unstable_cache 命中时刷新几乎无感）。
@@ -226,12 +306,27 @@ export function Gallery({
   }
 
   const toggleFavorite = (id: number) => {
+    const favorite = !favoriteIds.has(id)
     setFavoriteIds((current) => {
       const next = new Set(current)
-      if (next.has(id)) next.delete(id)
-      else next.add(id)
+      if (favorite) next.add(id)
+      else next.delete(id)
       return next
     })
+    if (isAdmin && cloudFavoritesReady) {
+      void fetch("/api/favorites", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id, favorite }),
+      }).then(async (response) => {
+        if (!response.ok) {
+          const result = await response.json() as { error?: string }
+          throw new Error(result.error || "云端收藏同步失败")
+        }
+      }).catch((error) => {
+        toast.error(error instanceof Error ? error.message : "云端收藏同步失败")
+      })
+    }
   }
 
   // 动态工作室列表（按出现顺序）
@@ -475,6 +570,9 @@ export function Gallery({
             </div>
 
             <div className="flex shrink-0 flex-wrap items-center gap-2 md:min-w-0 md:flex-1">
+              <Link href="/garments" target="_blank" rel="noopener noreferrer" prefetch={false} className={cn(buttonVariants({ variant: "outline" }), "hidden md:inline-flex")}>
+                <Shirt className="mr-1.5 size-4" />我的成衣
+              </Link>
               {isAdmin ? (
                 <>
                   <Button className="hidden md:inline-flex" variant="outline" size="default" onClick={() => setTagManagerOpen(true)}>
@@ -485,7 +583,7 @@ export function Gallery({
                     <Upload className="mr-1.5 size-4" />
                     批量上传
                   </Button>
-                  <Link href="/table" className={cn(buttonVariants({ variant: "outline" }), "hidden md:inline-flex")}>
+                  <Link href="/table" target="_blank" rel="noopener noreferrer" className={cn(buttonVariants({ variant: "outline" }), "hidden md:inline-flex")}>
                     <Table2 className="mr-1.5 size-4" />
                     在线表格
                   </Link>
@@ -540,6 +638,10 @@ export function Gallery({
                   title={item.label}
                   onClick={() => {
                     setStudio(item.key)
+                    if (item.key === "favorites") {
+                      setCategories([])
+                      setQuery("")
+                    }
                     setMobileNavOpen(false)
                   }}
                   aria-pressed={isActive}
@@ -568,6 +670,9 @@ export function Gallery({
               )
             })}
           </nav>
+          <Link href="/garments" target="_blank" rel="noopener noreferrer" prefetch={false} onClick={() => setMobileNavOpen(false)} className="mt-4 inline-flex w-full items-center gap-2 rounded-lg border border-border px-3 py-2 text-sm font-medium text-foreground hover:bg-muted md:hidden">
+            <Shirt className="size-4" />我的成衣
+          </Link>
           {isAdmin && (
             <div className="mt-5 flex flex-col gap-2 border-t border-border pt-4 md:hidden">
               <Button variant="outline" className="justify-start" onClick={() => {
@@ -588,9 +693,11 @@ export function Gallery({
 
         {/* 主内容 */}
         <main className="min-w-0 flex-1 px-4 py-5 sm:px-6">
-          {/* 品类标签筛选栏 */}
+          {/* 人群与品类标签筛选 */}
           <div className="mb-5 flex flex-wrap items-center gap-2">
-            {currentTags.map((tag) => {
+            {([{ label: "人群", tags: currentTags.filter((tag) => (PEOPLE_CATEGORIES as readonly string[]).includes(tag.name)) }, { label: "品类", tags: currentTags.filter((tag) => !(PEOPLE_CATEGORIES as readonly string[]).includes(tag.name)) }]).map((group) => <div key={group.label} className="flex flex-wrap items-center gap-2">
+            {group.tags.length > 0 && <span className="text-[11px] text-muted-foreground">{group.label}</span>}
+            {group.tags.map((tag) => {
               const selected = categories.includes(tag.name)
               const c = tagColorClasses(tag.color)
               return (
@@ -611,6 +718,7 @@ export function Gallery({
                 </button>
               )
             })}
+            </div>)}
 
             {hasActiveFilters && (
               <button
@@ -690,7 +798,7 @@ export function Gallery({
       </div>
 
       <PatternModal
-        pattern={active}
+        pattern={active ? { ...active, garments: garmentsByPattern[active.id] ?? [] } : null}
         tagColors={tagColors}
         onClose={() => setActive(null)}
         onDownload={downloadPattern}
@@ -701,6 +809,9 @@ export function Gallery({
         onDelete={isAdmin ? (pattern) => {
           setActive(null)
           setDeleteTarget(pattern)
+        } : undefined}
+        onAddGarment={isAdmin ? (pattern) => {
+          window.location.href = `/garments?create=1&patternId=${pattern.id}`
         } : undefined}
       />
 

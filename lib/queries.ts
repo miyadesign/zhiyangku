@@ -1,5 +1,5 @@
 import "server-only"
-import { asc, count, desc, max } from "drizzle-orm"
+import { asc, count, desc, inArray, max } from "drizzle-orm"
 import { unstable_cache } from "next/cache"
 import { queryDb } from "@/lib/db"
 import { patterns, tags } from "@/lib/db/schema"
@@ -88,6 +88,43 @@ export async function getAllPatterns(): Promise<GalleryPattern[]> {
             note: r.note,
         }
     })
+}
+
+export async function getPatternsByIds(ids: number[]): Promise<GalleryPattern[]> {
+    const uniqueIds = [...new Set(ids.filter((id) => Number.isSafeInteger(id) && id > 0))]
+    if (uniqueIds.length === 0) return []
+    const rows = await queryDb((db) => db.select().from(patterns).where(inArray(patterns.id, uniqueIds)))
+    return rows.map((row) => {
+        const imageUrls = (row.images ?? []).map(toAccessibleUrl).filter(Boolean)
+        return {
+            id: row.id,
+            name: row.name,
+            studio: row.studio,
+            categories: row.categories ?? [],
+            imageUrls,
+            thumbnailUrl: imageUrls[0] ?? "",
+            fileUrl: row.fileUrl ? toAccessibleUrl(row.fileUrl) : null,
+            fileName: row.fileName,
+            cloudDriveUrl: row.cloudDriveUrl,
+            note: row.note,
+        }
+    })
+}
+
+export async function getPatternLinkOptions() {
+    return getPatternLinkOptionsCached()
+}
+
+const getPatternLinkOptionsCached = unstable_cache(
+    async () => queryDb((db) => db.select({ id: patterns.id, name: patterns.name, studio: patterns.studio, categories: patterns.categories }).from(patterns).orderBy(desc(patterns.createdAt))),
+    ["pattern-link-options"],
+    { revalidate: 3600, tags: ["patterns"] },
+)
+
+export async function getPatternSummariesByIds(ids: number[]) {
+    const uniqueIds = [...new Set(ids.filter((id) => Number.isSafeInteger(id) && id > 0))]
+    if (uniqueIds.length === 0) return []
+    return queryDb((db) => db.select({ id: patterns.id, name: patterns.name, studio: patterns.studio }).from(patterns).where(inArray(patterns.id, uniqueIds)))
 }
 
 const getAllTagsCached = unstable_cache(

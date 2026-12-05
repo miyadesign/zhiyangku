@@ -1,6 +1,8 @@
 /** 默认工作室（后台可自由新增其它名称） */
 export const DEFAULT_STUDIOS = ["小琴纸样", "卫兰纸样", "其他工作室"]
 
+export const PEOPLE_CATEGORIES = ["女装", "男装", "女童", "男童", "婴童"] as const
+
 export type TagColor =
   | "rose"
   | "red"

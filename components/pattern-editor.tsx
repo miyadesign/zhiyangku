@@ -5,7 +5,7 @@ import { toast } from "sonner"
 import {
   type PatternInput,
 } from "@/app/actions/patterns"
-import { type TagInfo, tagColorClasses } from "@/lib/constants"
+import { PEOPLE_CATEGORIES, type TagInfo, tagColorClasses } from "@/lib/constants"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -172,14 +172,16 @@ export function PatternEditor({
           </div>
 
           <div className="flex flex-col gap-2">
-            <Label>品类标签（可多选）</Label>
+            <Label>标签（人群和品类可多选）</Label>
             {tags.length === 0 ? (
               <p className="text-sm text-muted-foreground">
                 还没有标签，请先在「标签管理」中添加。
               </p>
             ) : (
-              <div className="flex flex-wrap gap-2">
-                {tags.map((t) => {
+              <div className="space-y-3">
+                {[{ label: "人群", values: tags.filter((t) => (PEOPLE_CATEGORIES as readonly string[]).includes(t.name)) }, { label: "品类", values: tags.filter((t) => !(PEOPLE_CATEGORIES as readonly string[]).includes(t.name)) }].map((group) => <div key={group.label}>
+                  <p className="mb-1.5 text-xs text-muted-foreground">{group.label}</p>
+                  <div className="flex flex-wrap gap-2">{group.values.map((t) => {
                   const active = categories.includes(t.name)
                   const c = tagColorClasses(t.color)
                   return (
@@ -197,7 +199,7 @@ export function PatternEditor({
                       {t.name}
                     </button>
                   )
-                })}
+                })}</div></div>)}
               </div>
             )}
           </div>

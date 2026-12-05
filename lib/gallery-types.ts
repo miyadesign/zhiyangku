@@ -14,6 +14,7 @@ export type GalleryPattern = {
     /** 网盘分享链接（可选） */
     cloudDriveUrl: string | null
     note: string | null
+    garments?: { id: number; name: string; quantity: number }[]
 }
 
 /** pathname -> 前台可访问的 URL

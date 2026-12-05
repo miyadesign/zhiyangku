@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation"
 import { useState } from "react"
 import { toast } from "sonner"
 import { createTag, deleteTag, updateTag } from "@/app/actions/tags"
-import { TAG_COLOR_KEYS, TAG_COLORS, type TagColor } from "@/lib/constants"
+import { PEOPLE_CATEGORIES, TAG_COLOR_KEYS, TAG_COLORS, type TagColor } from "@/lib/constants"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -76,6 +76,29 @@ export function TagManager({
   const [editId, setEditId] = useState<number | null>(null)
   const [editName, setEditName] = useState("")
   const [editColor, setEditColor] = useState<TagColor>("rose")
+  const peopleTags = tags.filter((tag) => (PEOPLE_CATEGORIES as readonly string[]).includes(tag.name))
+  const categoryTags = tags.filter((tag) => !(PEOPLE_CATEGORIES as readonly string[]).includes(tag.name))
+
+  function renderTag(t: AdminTag) {
+    const c = TAG_COLORS[(t.color as TagColor) in TAG_COLORS ? (t.color as TagColor) : "slate"]
+    const editing = editId === t.id
+    return <li key={t.id} className="flex flex-col gap-2 rounded-lg border border-border p-3">
+      {editing ? <>
+        <div className="flex gap-2">
+          <Input value={editName} onChange={(e) => setEditName(e.target.value)} autoFocus />
+          <Button type="button" size="icon" onClick={handleUpdate} disabled={busy} aria-label="保存"><Check className="h-4 w-4" /></Button>
+          <Button type="button" size="icon" variant="outline" onClick={() => setEditId(null)} aria-label="取消"><X className="h-4 w-4" /></Button>
+        </div>
+        <ColorPicker value={editColor} onChange={setEditColor} />
+      </> : <div className="flex items-center gap-3">
+        <span className={cn("inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-sm", c.bg, c.text)}>{t.name}</span>
+        <div className="ml-auto flex gap-1">
+          <Button type="button" size="icon" variant="ghost" onClick={() => startEdit(t)} aria-label={`编辑 ${t.name}`}><Pencil className="h-4 w-4" /></Button>
+          <Button type="button" size="icon" variant="ghost" onClick={() => handleDelete(t)} disabled={busy} aria-label={`删除 ${t.name}`} className="text-destructive hover:text-destructive"><Trash2 className="h-4 w-4" /></Button>
+        </div>
+      </div>}
+    </li>
+  }
 
   async function handleCreate() {
     if (!newName.trim()) return toast.error("请填写标签名称")
@@ -163,88 +186,17 @@ export function TagManager({
         </div>
 
         {/* 标签列表 */}
-        <ul className="flex flex-col gap-2">
+        <div className="flex flex-col gap-4">
           {tags.length === 0 && (
-            <li className="py-6 text-center text-sm text-muted-foreground">
+            <p className="py-6 text-center text-sm text-muted-foreground">
               还没有标签
-            </li>
+            </p>
           )}
-          {tags.map((t) => {
-            const c = TAG_COLORS[(t.color as TagColor) in TAG_COLORS ? (t.color as TagColor) : "slate"]
-            const editing = editId === t.id
-            return (
-              <li
-                key={t.id}
-                className="flex flex-col gap-2 rounded-lg border border-border p-3"
-              >
-                {editing ? (
-                  <>
-                    <div className="flex gap-2">
-                      <Input
-                        value={editName}
-                        onChange={(e) => setEditName(e.target.value)}
-                        autoFocus
-                      />
-                      <Button
-                        type="button"
-                        size="icon"
-                        onClick={handleUpdate}
-                        disabled={busy}
-                        aria-label="保存"
-                      >
-                        <Check className="h-4 w-4" />
-                      </Button>
-                      <Button
-                        type="button"
-                        size="icon"
-                        variant="outline"
-                        onClick={() => setEditId(null)}
-                        aria-label="取消"
-                      >
-                        <X className="h-4 w-4" />
-                      </Button>
-                    </div>
-                    <ColorPicker value={editColor} onChange={setEditColor} />
-                  </>
-                ) : (
-                  <div className="flex items-center gap-3">
-                    <span
-                      className={cn(
-                        "inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-sm",
-                        c.bg,
-                        c.text,
-                      )}
-                    >
-                      {t.name}
-                    </span>
-                    <div className="ml-auto flex gap-1">
-                      <Button
-                        type="button"
-                        size="icon"
-                        variant="ghost"
-                        onClick={() => startEdit(t)}
-                        aria-label={`编辑 ${t.name}`}
-                      >
-                        <Pencil className="h-4 w-4" />
-                      </Button>
-                      <Button
-                        type="button"
-                        size="icon"
-                        variant="ghost"
-                        onClick={() => handleDelete(t)}
-                        disabled={busy}
-                        aria-label={`删除 ${t.name}`}
-                        className="text-destructive hover:text-destructive"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </Button>
-                    </div>
-                  </div>
-                )}
-              </li>
-            )
-          })}
-        </ul>
+          {([{ label: "人群", items: peopleTags }, { label: "品类", items: categoryTags }]).map((group) => group.items.length > 0 && <section key={group.label} className="space-y-2">
+            <h3 className="text-sm font-medium text-muted-foreground">{group.label}</h3>
+            <ul className="flex flex-col gap-2">{group.items.map(renderTag)}</ul>
+          </section>)}
+        </div>
         </div>
       </DialogContent>
     </Dialog>

@@ -108,11 +108,6 @@ export function MultiImageUpload({
       {!compact && (
         <div className="flex items-center justify-between">
           <span className="text-sm font-medium text-foreground">{label}</span>
-          {values.length > 0 && (
-            <span className="text-xs text-muted-foreground">
-              共 {values.length} 张，第 1 张为主图
-            </span>
-          )}
         </div>
       )}
 
@@ -221,11 +216,6 @@ export function MultiImageUpload({
         </div>
       )}
 
-      {!compact && values.length === 0 && (
-        <p className="text-xs text-muted-foreground">
-          支持多张图片，至少 1 张。第一张会作为主图和列表缩略图；复制图片后可按 Ctrl+V 粘贴上传。
-        </p>
-      )}
     </div>
   )
 }

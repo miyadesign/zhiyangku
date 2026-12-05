@@ -1,6 +1,8 @@
 import {
   boolean,
+  date,
   integer,
+  numeric,
   pgTable,
   serial,
   text,
@@ -95,3 +97,29 @@ export const tags = pgTable("tags", {
 })
 
 export type TagRow = typeof tags.$inferSelect
+
+/** Finished garments made from one or more pattern records. */
+export const garments = pgTable("garments", {
+  id: serial("id").primaryKey(),
+  name: text("name").notNull(),
+  images: text("images").array().notNull().default([]),
+  size: text("size").notNull(),
+  categories: text("categories").array().notNull().default([]),
+  patternIds: integer("pattern_ids").array().notNull().default([]),
+  otherPatternNames: text("other_pattern_names").array().notNull().default([]),
+  quantity: integer("quantity").notNull().default(1),
+  unitValue: numeric("unit_value", { precision: 10, scale: 2 }).notNull().default("0"),
+  madeOn: date("made_on", { mode: "string" }).notNull(),
+  note: text("note"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+})
+
+export type GarmentRow = typeof garments.$inferSelect
+
+/** Favorites shared by the site administrator across browsers. */
+export const galleryFavorites = pgTable("gallery_favorites", {
+  id: integer("id").primaryKey().default(1),
+  patternIds: integer("pattern_ids").array().notNull().default([]),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+})

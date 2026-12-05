@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { ChevronLeft, ChevronRight, Copy, Download, Pencil, Trash2, X } from "lucide-react"
 import { toast } from "sonner"
+import Link from "next/link"
+import { Shirt } from "lucide-react"
 import {
   TransformComponent,
   TransformWrapper,
@@ -19,6 +21,7 @@ export function PatternModal({
   onDownload,
   onEdit,
   onDelete,
+  onAddGarment,
 }: {
   pattern: GalleryPattern | null
   tagColors: Record<string, string>
@@ -26,6 +29,7 @@ export function PatternModal({
   onDownload: (pattern: GalleryPattern) => void
   onEdit?: (pattern: GalleryPattern) => void
   onDelete?: (pattern: GalleryPattern) => void
+  onAddGarment?: (pattern: GalleryPattern) => void
 }) {
   // 当前显示的图片下标
   const [currentIdx, setCurrentIdx] = useState(0)
@@ -303,6 +307,14 @@ export function PatternModal({
             ))}
           </div>
 
+          {pattern.garments && pattern.garments.length > 0 && (
+            <section className="space-y-2 rounded-lg bg-muted/50 p-3">
+              <p className="text-xs font-medium text-muted-foreground">关联成衣 · 共 {pattern.garments.reduce((sum, item) => sum + item.quantity, 0)} 件</p>
+              <ul className="space-y-1">{pattern.garments.map((item) => <li key={item.id}><Link href={`/garments/${item.id}`} className="text-sm text-primary underline-offset-4 hover:underline">{item.name}（{item.quantity} 件）</Link></li>)}</ul>
+            </section>
+          )}
+          {onAddGarment && <button type="button" onClick={() => onAddGarment(pattern)} className="inline-flex items-center justify-center gap-2 rounded-lg border border-primary/40 px-3 py-2 text-sm font-medium text-primary hover:bg-primary/5"><Shirt className="size-4" />新增成衣</button>}
+
           {pattern.note && (
             <p className="rounded-lg bg-muted/60 p-3 text-xs leading-relaxed text-foreground">
               {pattern.note}
@@ -335,10 +347,6 @@ export function PatternModal({
               )}
             </div>
           )}
-
-          <p className="mt-auto text-xs leading-relaxed text-muted-foreground">
-            提示：滚轮或双指缩放查看图片细节，多张图片可点击下方缩略图或左右切换。
-          </p>
 
           <div className="flex items-center gap-3">
             <button

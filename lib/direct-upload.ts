@@ -230,7 +230,9 @@ export async function uploadMultipleToOss(
 ): Promise<string[]> {
     if (files.length === 0) return []
     if (files.length === 1) {
-        const key = await uploadDirectToOssFast(files[0], folder)
+        // Callers such as MultiImageUpload compress before invoking this helper.
+        // Do not repeat the expensive browser-side compression for a single image.
+        const key = await uploadToOssDirect(files[0], folder, undefined, true)
         onProgress?.(1, 1)
         return [key]
     }
