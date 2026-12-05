@@ -155,8 +155,8 @@ export function Gallery({
     }
   }
 
-  // Check a compact data revision first; only fetch the full gallery after a change.
-  // Use safely caught Server Actions so a transient read failure keeps the last good view.
+  // Check for updates only when the user returns to the page; do not poll while idle.
+  // A transient read failure keeps the last good view.
   const snapshotRequestInFlight = useRef(false)
   useEffect(() => {
     if (active || editorOpen || tagManagerOpen || batchOpen || deleteTarget) return
@@ -181,12 +181,12 @@ export function Gallery({
         snapshotRequestInFlight.current = false
       }
     }
-    const timer = window.setInterval(refreshIfVisible, 30_000)
     document.addEventListener("visibilitychange", refreshIfVisible)
+    window.addEventListener("focus", refreshIfVisible)
     return () => {
       disposed = true
-      window.clearInterval(timer)
       document.removeEventListener("visibilitychange", refreshIfVisible)
+      window.removeEventListener("focus", refreshIfVisible)
     }
   }, [active, editorOpen, tagManagerOpen, batchOpen, deleteTarget])
 

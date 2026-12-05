@@ -163,8 +163,10 @@ export function PatternSpreadsheet({
   // changes only when the user returns to this tab/window.
   useEffect(() => {
     let disposed = false
+    let refreshInFlight = false
     const refresh = async () => {
-      if (document.hidden || dirtyRows.length > 0 || bulkBusy) return
+      if (document.hidden || dirtyRows.length > 0 || bulkBusy || refreshInFlight) return
+      refreshInFlight = true
       try {
         const revisionResponse = await fetch("/api/gallery-revision", { cache: "no-store" })
         if (!revisionResponse.ok) throw new Error("检查纸样更新失败")
@@ -179,6 +181,8 @@ export function PatternSpreadsheet({
         setTags(snapshot.tags)
       } catch (error) {
         console.warn("[spreadsheet] Background refresh failed", error)
+      } finally {
+        refreshInFlight = false
       }
     }
     document.addEventListener("visibilitychange", refresh)
