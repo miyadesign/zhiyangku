@@ -55,7 +55,23 @@ export function GarmentForm({
   const linkedCategories = [...new Set(patterns.filter((pattern) => patternIds.includes(pattern.id)).flatMap((pattern) => pattern.categories))]
   const categories = [...new Set([...linkedCategories, ...(includeOtherPatterns ? otherCategories : [])])]
   const visiblePatterns = patternQuery.trim()
-    ? patterns.filter((pattern) => `${pattern.name} ${pattern.studio}`.toLocaleLowerCase().includes(patternQuery.trim().toLocaleLowerCase()))
+    ? patterns.filter((pattern) => {
+        const query = patternQuery.trim().toLocaleLowerCase()
+        const name = pattern.name.toLocaleLowerCase()
+        const studio = pattern.studio.toLocaleLowerCase()
+        const text = `${name} ${studio}`
+        if (text.includes(query)) return true
+
+        const words = query.split(/\s+/).filter(Boolean)
+        if (words.length > 1 && words.every((word) => text.includes(word))) return true
+
+        // Allow a compact query such as "卫兰140" to match studio="卫兰工作室"
+        // and a pattern name containing "140", even though the input has no space.
+        for (let split = 1; split < query.length; split += 1) {
+          if (studio.includes(query.slice(0, split)) && name.includes(query.slice(split))) return true
+        }
+        return false
+      })
     : []
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
