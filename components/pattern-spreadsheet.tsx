@@ -89,6 +89,9 @@ export function PatternSpreadsheet({
   const [savingIds, setSavingIds] = useState<Set<number>>(() => new Set())
   const [bulkBusy, setBulkBusy] = useState(false)
   const [studioNavCollapsed, setStudioNavCollapsed] = useState(false)
+  const [studioCreateOpen, setStudioCreateOpen] = useState(false)
+  const [newStudioName, setNewStudioName] = useState("")
+  const [addedStudios, setAddedStudios] = useState<string[]>([])
   const [pendingDeleteIds, setPendingDeleteIds] = useState<number[] | null>(null)
   const revisionRef = useRef(initialRevision)
   const [draftReady, setDraftReady] = useState(false)
@@ -99,10 +102,10 @@ export function PatternSpreadsheet({
     [rows, savedById],
   )
   const studios = useMemo(() => {
-    const values = new Set<string>(DEFAULT_STUDIOS)
+    const values = new Set<string>([...DEFAULT_STUDIOS, ...addedStudios])
     rows.forEach((row) => values.add(row.studio))
     return [...values].filter(Boolean)
-  }, [rows])
+  }, [rows, addedStudios])
   const filteredRows = useMemo(() => {
     const query = searchQuery.trim().toLocaleLowerCase()
     return rows.filter((row) => {
@@ -345,6 +348,15 @@ export function PatternSpreadsheet({
               {!studioNavCollapsed && <span>{rows.filter((row) => row.studio === value).length}</span>}
             </button>
           ))}
+          <button
+            type="button"
+            onClick={() => { setNewStudioName(""); setStudioCreateOpen(true) }}
+            title="新增工作室"
+            className={cn("mt-2 flex w-full items-center rounded-lg border border-dashed border-border py-2 text-sm text-primary hover:bg-primary/5", studioNavCollapsed ? "justify-center px-1" : "justify-start gap-2 px-3")}
+          >
+            <Plus className="size-4 shrink-0" />
+            {!studioNavCollapsed && <span>新增工作室</span>}
+          </button>
         </aside>
 
         <main className="min-w-0 flex-1">
@@ -505,6 +517,40 @@ export function PatternSpreadsheet({
               {bulkBusy ? "删除中…" : "确认删除"}
             </Button>
           </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={studioCreateOpen} onOpenChange={setStudioCreateOpen}>
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle className="font-serif">新增工作室</DialogTitle>
+          </DialogHeader>
+          <form onSubmit={(event) => {
+            event.preventDefault()
+            const name = newStudioName.trim()
+            if (!name) return
+            if (studios.some((existing) => existing.toLocaleLowerCase() === name.toLocaleLowerCase())) {
+              toast.error("该工作室已存在")
+              return
+            }
+            setAddedStudios((current) => [...current, name])
+            setStudio(name)
+            setStudioCreateOpen(false)
+            setNewStudioName("")
+          }}>
+            <Input
+              autoFocus
+              value={newStudioName}
+              onChange={(event) => setNewStudioName(event.target.value)}
+              placeholder="输入工作室名称"
+              aria-label="工作室名称"
+              maxLength={80}
+            />
+            <DialogFooter className="mt-4">
+              <Button type="button" variant="outline" onClick={() => setStudioCreateOpen(false)}>取消</Button>
+              <Button type="submit" disabled={!newStudioName.trim()}>添加工作室</Button>
+            </DialogFooter>
+          </form>
         </DialogContent>
       </Dialog>
     </div>
